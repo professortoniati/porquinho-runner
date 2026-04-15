@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Porquinho Runner 🐹</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #1a1a2e;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-family: 'Courier New', monospace;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      border: 3px solid #e94560;
+      box-shadow: 0 0 40px rgba(233, 69, 96, 0.5), 0 0 80px rgba(233, 69, 96, 0.2);
+    }
+  </style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<script>
+// =============================================
+//  PORQUINHO RUNNER - Pixel Art Game
+// =============================================
+
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// Canvas size
+canvas.width = 400;
+canvas.height = 600;
+
+// =============================================
+// AUDIO SYSTEM
+// =============================================
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+
+function getAudioCtx() {
+  if (!audioCtx) audioCtx = new AudioCtx();
+  return audioCtx;
+}
+
+function playTone(freq, type, duration, vol = 0.3) {
+  try {
+    const ac = getAudioCtx();
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, ac.currentTime);
+    gain.gain.setValueAtTime(vol, ac.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + duration);
+    osc.start(ac.currentTime);
+    osc.stop(ac.currentTime + duration);
+  } catch(e) {}
+}
+
+const SFX = {
+  jump: () => {
+    playTone(400, 'sine', 0.1);
+    setTimeout(() => playTone(600, 'sine', 0.1), 80);
+  },
+  collect: () => {
+    playTone(800, 'sine', 0.08);
+    setTimeout(() => playTone(1000, 'sine', 0.08), 60);
+    setTimeout(() => playTone(1200, 'sine', 0.1), 120);
+  },
+  hit: () => {
+    playTone(200, 'sawtooth', 0.3, 0.5);
+    setTimeout(() => playTone(150, 'sawtooth', 0.3, 0.4), 100);
+  },
+  land: () => playTone(300, 'triangle', 0.05, 0.2),
+};
+
+// =============================================
+// PIXEL ART DRAWING UTILITIES
+// =============================================
+function px(ctx, x, y, w, h, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w, h);
+}
+
+// Each pixel unit = 3px
+const P = 3;
+
+// =============================================
+// SPRITE DRAWERS (pure canvas pixel art)
+// =============================================
+
+function drawGuinea(ctx, x, y, frame, shadow) {
+  // shadow
+  if (shadow > 0) {
+    ctx.fillStyle = `rgba(0,0,0,${0.3 * shadow})`;
+    ctx.beginPath();
+    ctx.ellipse(x + 9, y + 20, 9, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const f = frame % 4;
+  // Body (brown)
+  const body = [
+    [1,4], [2,4], [3,4], [4,4], [5,4],
+    [0,5], [1,5], [2,5], [3,5], [4,5], [5,5], [6,5],
+    [0,6], [1,6], [2,6], [3,6], [4,6], [5,6], [6,6],
+    [0,7], [1,7], [2,7], [3,7], [4,7], [5,7], [6,7],
+    [1,8], [2,8], [3,8], [4,8], [5,8],
+  ];
+  const bodyColor = '#c8844a';
+  const bodyDark  = '#a0632e';
+  const bellColor = '#e8c07a';
+
+  body.forEach(([bx, by]) => {
+    px(ctx, x + bx * P, y + by * P, P, P, bodyColor);
+  });
+
+  // Belly patch
+  [[2,6],[3,6],[4,6],[2,7],[3,7],[4,7]].forEach(([bx,by]) => {
+    px(ctx, x + bx * P, y + by * P, P, P, bellColor);
+  });
+
+  // Head
+  [[2,1],[3,1],[4,1],[1,2],[2,2],[3,2],[4,2],[5,2],[1,3],[2,3],[3,3],[4,3],[5,3]].forEach(([bx,by]) => {
+    px(ctx, x + bx * P, y + by * P, P, P, bodyColor);
+  });
+
+  // Eyes
+  px(ctx, x + 2*P, y + 2*P, P, P, '#222');
+  px(ctx, x + 5*P, y + 2*P, P, P, '#222');
+  // Eye shine
+  px(ctx, x + 2*P + 1, y + 2*P + 1, 1, 1, '#fff');
+  px(ctx, x + 5*P + 1, y + 2*P + 1, 1, 1, '#fff');
+
+  // Nose
+  px(ctx, x + 3*P, y + 3*P, P, P, '#e8849a');
+  px(ctx, x + 4*P, y + 3*P, P, P, '#e8849a');
+
+  // Ears
+  px(ctx, x + 1*P, y + 1*P, P, P, '#e8a07a');
+  px(ctx, x + 5*P, y + 1*P, P, P, '#e8a07a');
+
+  // Legs animation
+  const legColors = ['#a0632e', '#c8844a'];
+  const leg1 = f < 2 ? 0 : 1;
+  const leg2 = f < 2 ? 1 : 0;
+  // Front legs
+  px(ctx, x + 1*P, y + 8*P, P, P + leg1, legColors[0]);
+  px(ctx, x + 5*P, y + 8*P, P, P + leg2, legColors[0]);
+  // Back legs
+  px(ctx, x + 2*P, y + 9*P, P, P, legColors[leg1]);
+  px(ctx, x + 4*P, y + 9*P, P, P, legColors[leg2]);
+}
+
+function drawCat(ctx, x, y, frame) {
+  const f = frame % 4;
+  const catColors = { body: '#888', dark: '#555', light: '#ccc', eyes: '#ff6600' };
+  // Body
+  [[1,3],[2,3],[3,3],[4,3],[5,3],[0,4],[1,4],[2,4],[3,4],[4,4],[5,4],[6,4],[0,5],[1,5],[2,5],[3,5],[4,5],[5,5],[6,5],[1,6],[2,6],[3,6],[4,6],[5,6]].forEach(([bx,by]) => {
+    px(ctx, x+bx*P, y+by*P, P, P, catColors.body);
+  });
+  // Head & ears
+  [[2,1],[3,1],[4,1],[5,1],[1,2],[2,2],[3,2],[4,2],[5,2],[6,2]].forEach(([bx,by]) => {
+    px(ctx, x+bx*P, y+by*P, P, P, catColors.body);
+  });
+  px(ctx, x+1*P, y+0, P, P+2, catColors.dark); // left ear
+  px(ctx, x+6*P, y+0, P, P+2, catColors.dark); // right ear
+  // Eyes
+  px(ctx, x+2*P, y+2*P, P, P, catColors.eyes);
+  px(ctx, x+5*P, y+2*P, P, P, catColors.eyes);
+  // Mouth / whiskers
+  px(ctx, x+3*P, y+3*P, P, 2, '#555');
+  // Stripes
+  px(ctx, x+1*P, y+4*P, 2, P, catColors.dark);
+  px(ctx, x+5*P, y+4*P, 2, P, catColors.dark);
+  // Tail
+  const tailY = f < 2 ? 4 : 3;
+  px(ctx, x+6*P, y+tailY*P, P, P*2, catColors.dark);
+  px(ctx, x+7*P, y+(tailY-1)*P, P, P, catColors.dark);
+  // Legs
+  px(ctx, x+1*P, y+6*P, P, P, catColors.dark);
+  px(ctx, x+5*P, y+6*P, P, P, catColors.dark);
+}
+
+function drawFence(ctx, x, y) {
+  // Horizontal beams
+  px(ctx, x, y+P,   9*P, P, '#c4a45a');
+  px(ctx, x, y+4*P, 9*P, P, '#c4a45a');
+  // Vertical posts
+  for (let i = 0; i < 3; i++) {
+    px(ctx, x + i*3*P, y, P, 7*P, '#d4b06a');
+    // Wood grain
+    px(ctx, x + i*3*P + 1, y + P, 1, 5*P, '#b89040');
+  }
+}
+
+function drawLettuce(ctx, x, y) {
+  // Warning! Poisonous lettuce
+  const greens = ['#90ee90','#76c442','#58a030'];
+  [[2,1],[3,1],[1,2],[2,2],[3,2],[4,2],[0,3],[1,3],[2,3],[3,3],[4,3],[5,3],[1,4],[2,4],[3,4],[4,4],[2,5],[3,5]].forEach(([bx,by], i) => {
+    px(ctx, x+bx*P, y+by*P, P, P, greens[i%3]);
+  });
+  // Skull mark
+  px(ctx, x+2*P, y+2*P, P, P, '#fff');
+  px(ctx, x+4*P, y+2*P, P, P, '#fff');
+  px(ctx, x+3*P, y+3*P, P, P, '#fff');
+}
+
+// Collectibles
+function drawCarrot(ctx, x, y) {
+  // Carrot body
+  [[2,2],[3,2],[4,2],[1,3],[2,3],[3,3],[4,3],[5,3],[2,4],[3,4],[4,4],[3,5]].forEach(([bx,by]) => px(ctx,x+bx*P,y+by*P,P,P,'#ff8800'));
+  // Stem
+  px(ctx, x+2*P, y+1*P, P, P, '#4a9a20');
+  px(ctx, x+3*P, y+0,   P, P, '#4a9a20');
+  px(ctx, x+4*P, y+1*P, P, P, '#4a9a20');
+  // Shine
+  px(ctx, x+3*P, y+3*P, 2, 2, '#ffaa44');
+}
+
+function drawCucumber(ctx, x, y) {
+  [[2,0],[3,0],[2,1],[3,1],[4,1],[1,2],[2,2],[3,2],[4,2],[5,2],[1,3],[2,3],[3,3],[4,3],[5,3],[2,4],[3,4],[4,4],[2,5],[3,5]].forEach(([bx,by]) => px(ctx,x+bx*P,y+by*P,P,P,'#4caf50'));
+  // Stripes
+  [[2,2],[4,3]].forEach(([bx,by]) => px(ctx,x+bx*P,y+by*P,2,2,'#80c784'));
+  // Tip
+  px(ctx,x+2*P,y+0,P,P,'#a5d6a7');
+}
+
+function drawStrawberry(ctx, x, y) {
+  [[2,1],[3,1],[4,1],[1,2],[2,2],[3,2],[4,2],[5,2],[1,3],[2,3],[3,3],[4,3],[5,3],[2,4],[3,4],[4,4],[3,5]].forEach(([bx,by]) => px(ctx,x+bx*P,y+by*P,P,P,'#e53935'));
+  // Leaves
+  px(ctx,x+1*P,y+1*P,P,P,'#388e3c');
+  px(ctx,x+3*P,y+0,P,P,'#388e3c');
+  px(ctx,x+5*P,y+1*P,P,P,'#388e3c');
+  // Seeds
+  [[2,3],[4,3],[3,4]].forEach(([bx,by]) => px(ctx,x+bx*P+1,y+by*P+1,2,2,'#ffcdd2'));
+  // Shine
+  px(ctx,x+2*P,y+2*P,2,2,'rgba(255,255,255,0.5)');
+}
+
+function drawCoin(ctx, x, y, frame) {
+  const pulse = Math.sin(frame * 0.15) * 0.5 + 0.5;
+  const c = `hsl(50, 100%, ${55 + pulse * 15}%)`;
+  [[2,0],[3,0],[1,1],[2,1],[3,1],[4,1],[0,2],[1,2],[2,2],[3,2],[4,2],[5,2],[1,3],[2,3],[3,3],[4,3],[2,4],[3,4]].forEach(([bx,by]) => px(ctx,x+bx*P,y+by*P,P,P,c));
+  px(ctx,x+2*P,y+1*P,P,P,'rgba(255,255,255,0.5)');
+}
+
+// =============================================
+// GAME STATE
+// =============================================
+const STATES = { START: 0, PLAY: 1, OVER: 2 };
+
+let state = STATES.START;
+let score = 0;
+let hiScore = 0;
+let frame = 0;
+let speed = 2;
+let speedTimer = 0;
+let scrollY = 0;
+
+// Road tiles (for infinite scrolling)
+const TILE_SIZE = 40;
+const ROAD_LEFT = 80;
+const ROAD_WIDTH = 240;
+const ROAD_RIGHT = ROAD_LEFT + ROAD_WIDTH;
+const NUM_TILES_X = Math.ceil(canvas.width / TILE_SIZE) + 1;
+const NUM_TILES_Y = Math.ceil(canvas.height / TILE_SIZE) + 2;
+
+// =============================================
+// PLAYER
+// =============================================
+const player = {
+  x: canvas.width / 2 - 9,
+  y: canvas.height - 120,
+  w: 21, h: 30,
+  vx: 0, vy: 0,
+  speed: 4,
+  // Jump
+  z: 0,       // height (0 = ground)
+  vz: 0,      // vertical velocity
+  jumping: false,
+  // Move animation
+  moving: false,
+  frame: 0,
+  frameTimer: 0,
+  // Invincible frames after hit
+  invincible: 0,
+  dead: false,
+};
+
+const keys = {};
+
+document.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (state === STATES.PLAY && !player.jumping) {
+      player.vz = 8;
+      player.jumping = true;
+      SFX.jump();
+    }
+    if (state === STATES.START) startGame();
+    if (state === STATES.OVER) startGame();
+  }
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// =============================================
+// OBSTACLES & COLLECTIBLES
+// =============================================
+let obstacles = [];
+let collectibles = [];
+let particles = [];
+let floatingTexts = [];  // score popups
+
+function addFloatingText(x, y, text, color) {
+  floatingTexts.push({ x, y, text, color, life: 1, vy: -1.5 });
+}
+
+function spawnObstacle() {
+  const types = ['fence', 'cat', 'lettuce'];
+  const type = types[Math.floor(Math.random() * types.length)];
+  const x = ROAD_LEFT + Math.random() * (ROAD_WIDTH - 30);
+  obstacles.push({
+    type,
+    x,
+    y: -60,
+    w: type === 'fence' ? 27 : 24,
+    h: type === 'fence' ? 21 : 24,
+    frame: 0,
+    speed: speed * (0.8 + Math.random() * 0.4),
+  });
+}
+
+function spawnCollectible() {
+  const types = ['carrot', 'cucumber', 'strawberry'];
+  const type = types[Math.floor(Math.random() * types.length)];
+  const x = ROAD_LEFT + Math.random() * (ROAD_WIDTH - 18);
+  collectibles.push({
+    type, x,
+    y: -40,
+    w: 18, h: 18,
+  });
+}
+
+function addParticles(x, y, color, count = 8) {
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 / count) * i + Math.random() * 0.5;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * (1 + Math.random() * 3),
+      vy: Math.sin(angle) * (1 + Math.random() * 3),
+      color,
+      life: 1,
+      size: 2 + Math.random() * 3,
+    });
+  }
+}
+
+// =============================================
+// COLLISION
+// =============================================
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x &&
+         a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+// =============================================
+// GAME INIT / RESET
+// =============================================
+function startGame() {
+  state = STATES.PLAY;
+  score = 0;
+  frame = 0;
+  speed = 2;
+  speedTimer = 0;
+  scrollY = 0;
+  obstacles = [];
+  collectibles = [];
+  particles = [];
+  player.x = canvas.width / 2 - 9;
+  player.y = canvas.height - 120;
+  player.vx = 0; player.vy = 0;
+  player.z = 0; player.vz = 0;
+  player.jumping = false;
+  player.frame = 0; player.frameTimer = 0;
+  player.moving = false;
+  player.invincible = 0;
+  player.dead = false;
+}
+
+// =============================================
+// BACKGROUND: ROAD & GRASS
+// =============================================
+
+// Deterministic flower/decoration positions
+const DECORS = [];
+for (let i = 0; i < 40; i++) {
+  const side = i % 2; // 0 = left, 1 = right
+  const bx = side === 0
+    ? 5 + (i * 17 % (ROAD_LEFT - 14))
+    : ROAD_RIGHT + 8 + (i * 23 % (canvas.width - ROAD_RIGHT - 14));
+  DECORS.push({
+    x: bx,
+    yOffset: (i * 71) % (canvas.height + 40),
+    type: i % 3,   // 0=flower, 1=bush, 2=rock
+    color: ['#ff8fa3','#ffe066','#c8f7c5'][i % 3],
+  });
+}
+
+function drawDecor(x, y, type, color) {
+  if (type === 0) { // flower
+    ctx.fillStyle = color;
+    ctx.fillRect(x-1, y-3, 3, 3);
+    ctx.fillRect(x-3, y-1, 3, 3);
+    ctx.fillRect(x+1, y-1, 3, 3);
+    ctx.fillRect(x-1, y+1, 3, 3);
+    ctx.fillStyle = '#ffe066';
+    ctx.fillRect(x, y-1, 2, 2);
+    ctx.fillStyle = '#4a8a2c';
+    ctx.fillRect(x, y+2, 2, 4);
+  } else if (type === 1) { // bush
+    ctx.fillStyle = '#388e3c';
+    ctx.fillRect(x-3, y, 8, 5);
+    ctx.fillRect(x-1, y-3, 5, 4);
+    ctx.fillStyle = '#4caf50';
+    ctx.fillRect(x-2, y+1, 2, 2);
+    ctx.fillRect(x+2, y-1, 2, 2);
+  } else { // rock
+    ctx.fillStyle = '#9e9e9e';
+    ctx.fillRect(x-2, y-1, 6, 4);
+    ctx.fillStyle = '#bdbdbd';
+    ctx.fillRect(x-1, y-2, 3, 2);
+  }
+}
+
+function drawBackground() {
+  // Grass sides
+  ctx.fillStyle = '#5a8f3c';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Grass texture (darker patches)
+  ctx.fillStyle = '#4a7a2c';
+  for (let ty = 0; ty < NUM_TILES_Y + 1; ty++) {
+    const gy = ((ty * TILE_SIZE) - scrollY % TILE_SIZE + canvas.height * 2) % (canvas.height + TILE_SIZE) - TILE_SIZE;
+    // left patches
+    ctx.fillRect((ty * 13 % (ROAD_LEFT - 6)) + 2, gy + 5,  4, 3);
+    ctx.fillRect((ty * 29 % (ROAD_LEFT - 6)) + 2, gy + 20, 3, 4);
+    // right patches
+    const rOff = ROAD_RIGHT + 6;
+    ctx.fillRect(rOff + (ty * 17 % (canvas.width - rOff - 6)), gy + 8,  5, 3);
+    ctx.fillRect(rOff + (ty * 41 % (canvas.width - rOff - 6)), gy + 25, 3, 3);
+  }
+
+  // Scrolling decorations
+  const period = canvas.height + 40;
+  DECORS.forEach(d => {
+    const gy = ((d.yOffset + scrollY) % period + period) % period - 20;
+    drawDecor(d.x, gy, d.type, d.color);
+  });
+
+  // Road (dirt)
+  ctx.fillStyle = '#c4986a';
+  ctx.fillRect(ROAD_LEFT, 0, ROAD_WIDTH, canvas.height);
+
+  // Road texture (pebbles)
+  ctx.fillStyle = '#b8885a';
+  for (let ty = 0; ty < NUM_TILES_Y + 1; ty++) {
+    const gy = ((ty * TILE_SIZE) - scrollY % TILE_SIZE + canvas.height * 2) % (canvas.height + TILE_SIZE) - TILE_SIZE;
+    ctx.fillRect(ROAD_LEFT + (ty * 37 % (ROAD_WIDTH - 6)), gy + 8, 4, 3);
+    ctx.fillRect(ROAD_LEFT + (ty * 57 % (ROAD_WIDTH - 6)), gy + 22, 3, 3);
+    ctx.fillRect(ROAD_LEFT + (ty * 71 % (ROAD_WIDTH - 6)), gy + 35, 5, 2);
+    ctx.fillRect(ROAD_LEFT + (ty * 91 % (ROAD_WIDTH - 8)), gy + 28, 3, 2);
+  }
+
+  // Road edges (thicker grass strip)
+  ctx.fillStyle = '#6aaf4c';
+  ctx.fillRect(ROAD_LEFT - 6, 0, 6, canvas.height);
+  ctx.fillRect(ROAD_RIGHT,    0, 6, canvas.height);
+
+  // Center dashed line
+  ctx.fillStyle = 'rgba(255,255,255,0.38)';
+  for (let ty = 0; ty < NUM_TILES_Y + 1; ty++) {
+    const gy = ((ty * 40) - scrollY % 40 + canvas.height * 2) % (canvas.height + 40) - 40;
+    ctx.fillRect(canvas.width / 2 - 2, gy, 4, 24);
+  }
+}
+
+// =============================================
+// HUD
+// =============================================
+function drawHUD() {
+  // Score panel
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.beginPath();
+  ctx.roundRect(8, 8, 140, 36, 8);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 13px "Courier New"';
+  ctx.fillText(`SCORE: ${score}`, 18, 30);
+
+  // Hi-Score
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.beginPath();
+  ctx.roundRect(canvas.width - 148, 8, 140, 36, 8);
+  ctx.fill();
+  ctx.fillStyle = '#ffd700';
+  ctx.fillText(`BEST:  ${hiScore}`, canvas.width - 138, 30);
+
+  // Speed indicator
+  if (speed > 2) {
+    const lvl = Math.floor((speed - 2) / 0.5) + 1;
+    ctx.fillStyle = 'rgba(233,69,96,0.8)';
+    ctx.beginPath();
+    ctx.roundRect(canvas.width/2 - 40, 8, 80, 24, 6);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 11px "Courier New"';
+    ctx.textAlign = 'center';
+    ctx.fillText(`LVL ${lvl} ⚡`, canvas.width/2, 24);
+    ctx.textAlign = 'left';
+  }
+
+  // Jump indicator
+  if (!player.jumping && state === STATES.PLAY) {
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    ctx.font = '10px "Courier New"';
+    ctx.fillText('[SPACE] Pular', 8, canvas.height - 10);
+  }
+}
+
+// =============================================
+// SCREENS
+// =============================================
+function drawStartScreen() {
+  // Dark overlay
+  ctx.fillStyle = 'rgba(10,10,20,0.82)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Title card glow
+  ctx.shadowColor = '#e94560';
+  ctx.shadowBlur = 18;
+  ctx.strokeStyle = '#e94560'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(36, 55, 328, 190, 18); ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  ctx.fillStyle = 'rgba(233,69,96,0.07)';
+  ctx.beginPath(); ctx.roundRect(36, 55, 328, 190, 18); ctx.fill();
+
+  // Title
+  ctx.fillStyle = '#ffd700';
+  ctx.font = 'bold 30px "Courier New"';
+  ctx.textAlign = 'center';
+  ctx.fillText('🐹 PORQUINHO', canvas.width/2, 108);
+  ctx.fillStyle = '#e94560';
+  ctx.font = 'bold 22px "Courier New"';
+  ctx.fillText('RUNNER', canvas.width/2, 138);
+
+  // Subtitle
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.font = '10px "Courier New"';
+  ctx.fillText('◆ A grande fuga pela estrada ◆', canvas.width/2, 158);
+
+  // Animated guinea pig (walking)
+  const animFrame = Math.floor(frame / 6);
+  const bounce = Math.sin(frame * 0.08) * 3;
+  drawGuinea(ctx, canvas.width/2 - 12, 168 + bounce, animFrame, 0.6);
+
+  // Instructions box
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  ctx.beginPath(); ctx.roundRect(50, 260, 300, 70, 10); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(50, 260, 300, 70, 10); ctx.stroke();
+
+  ctx.fillStyle = '#aaa';
+  ctx.font = '11px "Courier New"';
+  ctx.fillText('🕹 WASD / Setas — Mover', canvas.width/2, 281);
+  ctx.fillText('␣  ESPAÇO — Pular sobre obstáculos', canvas.width/2, 299);
+  ctx.fillText('⭐ Colete itens para ganhar pontos!', canvas.width/2, 317);
+
+  // Blink start
+  if (Math.floor(frame / 28) % 2 === 0) {
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 14px "Courier New"';
+    ctx.fillText('▶  PRESSIONE SPACE  ◀', canvas.width/2, 354);
+  }
+
+  // Items preview row
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  ctx.beginPath(); ctx.roundRect(50, 370, 300, 100, 10); ctx.fill();
+
+  ctx.fillStyle = '#7fff7f';
+  ctx.font = '10px "Courier New"';
+  ctx.fillText('COLETE (+pts):', canvas.width/2, 390);
+  drawCarrot(ctx, 142, 394);     ctx.fillStyle='#ff8800'; ctx.font='9px "Courier New"'; ctx.fillText('+10', 155, 418);
+  drawCucumber(ctx, 192, 394);   ctx.fillStyle='#4caf50'; ctx.fillText('+15', 205, 418);
+  drawStrawberry(ctx, 248, 394); ctx.fillStyle='#e53935'; ctx.fillText('+25', 260, 418);
+
+  ctx.fillStyle = '#ff8888';
+  ctx.font = '10px "Courier New"';
+  ctx.fillText('EVITE (💀):', canvas.width/2, 450);
+  drawFence(ctx, 143, 455);
+  drawLettuce(ctx, 196, 455);
+  drawCat(ctx, 252, 455);
+
+  // Hi-score display
+  if (hiScore > 0) {
+    ctx.fillStyle = '#ffd700';
+    ctx.font = 'bold 11px "Courier New"';
+    ctx.fillText(`🏆 RECORDE: ${hiScore}`, canvas.width/2, 498);
+  }
+
+  ctx.textAlign = 'left';
+}
+
+function drawGameOver() {
+  ctx.fillStyle = 'rgba(10,10,20,0.9)';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Glow panel
+  ctx.shadowColor = '#e94560';
+  ctx.shadowBlur = 22;
+  ctx.strokeStyle = '#e94560'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(55, 130, 290, 310, 18); ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  ctx.fillStyle = 'rgba(233,69,96,0.1)';
+  ctx.beginPath(); ctx.roundRect(55, 130, 290, 310, 18); ctx.fill();
+
+  ctx.textAlign = 'center';
+
+  // Title with emoji
+  ctx.fillStyle = '#e94560';
+  ctx.font = 'bold 28px "Courier New"';
+  ctx.fillText('💀 GAME OVER 💀', canvas.width/2, 182);
+
+  // Guinea pig looking sad (slightly rotated via translate)
+  ctx.save();
+  ctx.translate(canvas.width/2, 220);
+  ctx.rotate(Math.sin(frame * 0.04) * 0.05);
+  drawGuinea(ctx, -12, -15, 0, 0);
+  ctx.restore();
+
+  // Score
+  ctx.fillStyle = 'rgba(255,255,255,0.15)';
+  ctx.beginPath(); ctx.roundRect(100, 250, 200, 52, 10); ctx.fill();
+
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 18px "Courier New"';
+  ctx.fillText(`SCORE: ${score}`, canvas.width/2, 270);
+
+  if (score >= hiScore && score > 0) {
+    // Record burst
+    ctx.fillStyle = '#ffd700';
+    ctx.font = 'bold 13px "Courier New"';
+    ctx.fillText('🌟 NOVO RECORDE! 🌟', canvas.width/2, 292);
+  } else {
+    ctx.fillStyle = '#aaa';
+    ctx.font = '12px "Courier New"';
+    ctx.fillText(`🏆  Recorde: ${hiScore}`, canvas.width/2, 292);
+  }
+
+  // Stats
+  const lvlReached = Math.max(1, Math.floor((speed - 2) / 0.5) + 1);
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.font = '11px "Courier New"';
+  ctx.fillText(`Nível máximo: ⚡ ${lvlReached}`, canvas.width/2, 324);
+
+  // Separator
+  ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(80, 340); ctx.lineTo(320, 340); ctx.stroke();
+
+  // Restart
+  if (Math.floor(frame / 28) % 2 === 0) {
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 13px "Courier New"';
+    ctx.fillText('▶  SPACE para tentar de novo  ◀', canvas.width/2, 374);
+  } else {
+    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+    ctx.font = 'bold 13px "Courier New"';
+    ctx.fillText('▶  SPACE para tentar de novo  ◀', canvas.width/2, 374);
+  }
+
+  ctx.textAlign = 'left';
+}
+
+// =============================================
+// UPDATE
+// =============================================
+function update() {
+  if (state !== STATES.PLAY) { frame++; return; }
+
+  frame++;
+  speedTimer++;
+
+  // Increase difficulty every 300 frames
+  if (speedTimer >= 300) {
+    speedTimer = 0;
+    speed = Math.min(speed + 0.5, 8);
+  }
+
+  // Score from distance
+  if (frame % 10 === 0) score++;
+
+  // Scroll
+  scrollY += speed;
+
+  // ---- Player movement ----
+  player.vx = 0;
+  player.vy = 0;
+  player.moving = false;
+
+  if (keys['ArrowLeft'] || keys['KeyA']) { player.vx = -player.speed; player.moving = true; }
+  if (keys['ArrowRight'] || keys['KeyD']) { player.vx = player.speed; player.moving = true; }
+  if (keys['ArrowUp'] || keys['KeyW'])   { player.vy = -player.speed; player.moving = true; }
+  if (keys['ArrowDown'] || keys['KeyS']) { player.vy = player.speed; player.moving = true; }
+
+  player.x += player.vx;
+  player.y += player.vy;
+
+  // Clamp to road
+  player.x = Math.max(ROAD_LEFT + 2, Math.min(player.x, ROAD_RIGHT - player.w - 2));
+  player.y = Math.max(10, Math.min(player.y, canvas.height - player.h - 10));
+
+  // Walk animation
+  if (player.moving) {
+    player.frameTimer++;
+    if (player.frameTimer >= 6) { player.frame++; player.frameTimer = 0; }
+  } else { player.frame = 0; player.frameTimer = 0; }
+
+  // ---- Jump physics ----
+  if (player.jumping) {
+    player.vz -= 0.6;
+    player.z += player.vz;
+    if (player.z <= 0) {
+      player.z = 0;
+      player.vz = 0;
+      player.jumping = false;
+      SFX.land();
+    }
+  }
+
+  // ---- Spawn obstacles ----
+  const spawnRate = Math.max(60, 150 - score / 2);
+  if (frame % Math.floor(spawnRate) === 0) spawnObstacle();
+
+  // Spawn collectibles
+  if (frame % 90 === 0) spawnCollectible();
+
+  // ---- Move obstacles ----
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const obs = obstacles[i];
+    obs.y += obs.speed;
+    obs.frame++;
+    if (obs.y > canvas.height + 60) { obstacles.splice(i, 1); continue; }
+
+    // Collision check (only when not jumping, or jumping low)
+    if (player.invincible <= 0 && player.z < 12) {
+      const hitbox = { x: player.x + 2, y: player.y + 4, w: player.w - 4, h: player.h - 6 };
+      if (rectsOverlap(hitbox, { x: obs.x, y: obs.y, w: obs.w, h: obs.h })) {
+        // GAME OVER
+        SFX.hit();
+        addParticles(player.x + 10, player.y + 10, '#e94560', 12);
+        if (score > hiScore) hiScore = score;
+        state = STATES.OVER;
+        player.dead = true;
+        frame = 0;
+        return;
+      }
+    }
+  }
+
+  // ---- Move collectibles ----
+  const itemValues = { carrot: 10, cucumber: 15, strawberry: 25 };
+  const itemColors  = { carrot: '#ff8800', cucumber: '#4caf50', strawberry: '#e53935' };
+  for (let i = collectibles.length - 1; i >= 0; i--) {
+    const item = collectibles[i];
+    item.y += speed;
+    if (item.y > canvas.height + 40) { collectibles.splice(i, 1); continue; }
+
+    // Slightly larger collect hitbox for better feel
+    const collectHitbox = { x: player.x - 2, y: player.y, w: player.w + 4, h: player.h };
+    if (rectsOverlap(collectHitbox, item)) {
+      const pts = itemValues[item.type];
+      score += pts;
+      SFX.collect();
+      addParticles(item.x + 9, item.y + 9, itemColors[item.type], 10);
+      addFloatingText(item.x + 6, item.y, `+${pts}`, itemColors[item.type]);
+      collectibles.splice(i, 1);
+    }
+  }
+
+  // ---- Particles ----
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.15;
+    p.life -= 0.04;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  // ---- Floating score texts ----
+  for (let i = floatingTexts.length - 1; i >= 0; i--) {
+    const t = floatingTexts[i];
+    t.y += t.vy;
+    t.life -= 0.025;
+    if (t.life <= 0) floatingTexts.splice(i, 1);
+  }
+
+  // ---- Invincibility frames ----
+  if (player.invincible > 0) player.invincible--;
+}
+
+// =============================================
+// RENDER
+// =============================================
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawBackground();
+
+  if (state === STATES.START) { drawStartScreen(); return; }
+  if (state === STATES.OVER)  { drawGameOver(); return; }
+
+  // Draw collectibles
+  collectibles.forEach(item => {
+    if (item.type === 'carrot')     drawCarrot(ctx, item.x, item.y);
+    if (item.type === 'cucumber')   drawCucumber(ctx, item.x, item.y);
+    if (item.type === 'strawberry') drawStrawberry(ctx, item.x, item.y);
+  });
+
+  // Draw obstacles
+  obstacles.forEach(obs => {
+    if (obs.type === 'fence')   drawFence(ctx, obs.x, obs.y);
+    if (obs.type === 'cat')     drawCat(ctx, obs.x, obs.y, obs.frame);
+    if (obs.type === 'lettuce') drawLettuce(ctx, obs.x, obs.y);
+  });
+
+  // Draw player with jump shadow & height
+  const shadowScale = Math.max(0, 1 - player.z / 60);
+  drawGuinea(ctx, player.x, player.y - player.z, player.frame, shadowScale);
+
+  // Blink when invincible
+  if (player.invincible > 0 && Math.floor(frame / 4) % 2 === 0) {
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fillRect(player.x, player.y - player.z, player.w, player.h);
+  }
+
+  // Particles
+  particles.forEach(p => {
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x - p.size/2, p.y - p.size/2, p.size, p.size);
+  });
+  ctx.globalAlpha = 1;
+
+  // Floating score texts
+  ctx.textAlign = 'center';
+  floatingTexts.forEach(t => {
+    ctx.globalAlpha = t.life;
+    ctx.fillStyle = t.color;
+    ctx.font = 'bold 13px "Courier New"';
+    ctx.fillText(t.text, t.x, t.y);
+  });
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+
+  drawHUD();
+}
+
+// =============================================
+// GAME LOOP
+// =============================================
+function loop() {
+  update();
+  render();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
