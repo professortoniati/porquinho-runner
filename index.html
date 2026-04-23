@@ -98,66 +98,97 @@ const P = 3;
 // =============================================
 
 function drawGuinea(ctx, x, y, frame, shadow) {
-  // shadow
+  const speedScale = 0.4;
+  const legCycle = Math.sin(frame * speedScale);
+  const bodyBounce = Math.abs(Math.sin(frame * speedScale)) * 2;
+  const bodyStretch = Math.sin(frame * speedScale) * 0.05;
+  const bodyRotate = Math.sin(frame * speedScale * 0.5) * 0.05;
+  
+  // Shadow
   if (shadow > 0) {
-    ctx.fillStyle = `rgba(0,0,0,${0.3 * shadow})`;
+    ctx.fillStyle = `rgba(0,0,0,${0.15 * shadow})`;
     ctx.beginPath();
-    ctx.ellipse(x + 9, y + 20, 9, 4, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + 10, y + 15, 14 + bodyBounce, 18 - bodyBounce, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  const f = frame % 4;
-  // Body (brown)
-  const body = [
-    [1,4], [2,4], [3,4], [4,4], [5,4],
-    [0,5], [1,5], [2,5], [3,5], [4,5], [5,5], [6,5],
-    [0,6], [1,6], [2,6], [3,6], [4,6], [5,6], [6,6],
-    [0,7], [1,7], [2,7], [3,7], [4,7], [5,7], [6,7],
-    [1,8], [2,8], [3,8], [4,8], [5,8],
-  ];
-  const bodyColor = '#c8844a';
-  const bodyDark  = '#a0632e';
-  const bellColor = '#e8c07a';
+  ctx.save();
+  ctx.translate(x + 10, y + 10);
+  ctx.rotate(bodyRotate);
+  ctx.scale(1 + bodyStretch, 1 - bodyStretch);
 
-  body.forEach(([bx, by]) => {
-    px(ctx, x + bx * P, y + by * P, P, P, bodyColor);
-  });
+  // Body Colors
+  const midBrown = '#c8844a';
+  const darkBrown = '#a0632e';
 
-  // Belly patch
-  [[2,6],[3,6],[4,6],[2,7],[3,7],[4,7]].forEach(([bx,by]) => {
-    px(ctx, x + bx * P, y + by * P, P, P, bellColor);
-  });
+  // Legs (Top view - 4 paws)
+  ctx.fillStyle = '#d4987a';
+  const legX = 9;
+  const legYFront = -6;
+  const legYBack = 10;
+  
+  // Front Left
+  ctx.beginPath();
+  ctx.arc(-legX, legYFront + legCycle * 5, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Front Right
+  ctx.beginPath();
+  ctx.arc(legX, legYFront - legCycle * 5, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Back Left
+  ctx.beginPath();
+  ctx.arc(-legX, legYBack - legCycle * 5, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  // Back Right
+  ctx.beginPath();
+  ctx.arc(legX, legYBack + legCycle * 5, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Main Body
+  const bodyGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, 15);
+  bodyGrad.addColorStop(0, midBrown);
+  bodyGrad.addColorStop(1, darkBrown);
+  
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, 2 - bodyBounce, 11, 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // White patch
+  ctx.fillStyle = 'rgba(255, 249, 240, 0.85)';
+  ctx.beginPath();
+  ctx.ellipse(0, 5 - bodyBounce, 6, 9, 0.2, 0, Math.PI * 2);
+  ctx.fill();
 
   // Head
-  [[2,1],[3,1],[4,1],[1,2],[2,2],[3,2],[4,2],[5,2],[1,3],[2,3],[3,3],[4,3],[5,3]].forEach(([bx,by]) => {
-    px(ctx, x + bx * P, y + by * P, P, P, bodyColor);
-  });
-
-  // Eyes
-  px(ctx, x + 2*P, y + 2*P, P, P, '#222');
-  px(ctx, x + 5*P, y + 2*P, P, P, '#222');
-  // Eye shine
-  px(ctx, x + 2*P + 1, y + 2*P + 1, 1, 1, '#fff');
-  px(ctx, x + 5*P + 1, y + 2*P + 1, 1, 1, '#fff');
-
-  // Nose
-  px(ctx, x + 3*P, y + 3*P, P, P, '#e8849a');
-  px(ctx, x + 4*P, y + 3*P, P, P, '#e8849a');
+  const headBounce = headBounceVal = Math.sin(frame * speedScale + 0.5) * 1.5;
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, -10 + headBounceVal, 9, 8.5, 0, 0, Math.PI * 2);
+  ctx.fill();
 
   // Ears
-  px(ctx, x + 1*P, y + 1*P, P, P, '#e8a07a');
-  px(ctx, x + 5*P, y + 1*P, P, P, '#e8a07a');
+  ctx.fillStyle = '#e8a07a';
+  ctx.beginPath(); ctx.ellipse(-7, -13 + headBounceVal, 3.5, 4.5, -0.6, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(7, -13 + headBounceVal, 3.5, 4.5, 0.6, 0, Math.PI * 2); ctx.fill();
 
-  // Legs animation
-  const legColors = ['#a0632e', '#c8844a'];
-  const leg1 = f < 2 ? 0 : 1;
-  const leg2 = f < 2 ? 1 : 0;
-  // Front legs
-  px(ctx, x + 1*P, y + 8*P, P, P + leg1, legColors[0]);
-  px(ctx, x + 5*P, y + 8*P, P, P + leg2, legColors[0]);
-  // Back legs
-  px(ctx, x + 2*P, y + 9*P, P, P, legColors[leg1]);
-  px(ctx, x + 4*P, y + 9*P, P, P, legColors[leg2]);
+  // Eyes
+  ctx.fillStyle = '#1a1a1a';
+  ctx.beginPath(); ctx.arc(-6, -11 + headBounceVal, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(6, -11 + headBounceVal, 2, 0, Math.PI * 2); ctx.fill();
+  
+  // Shine
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(-6.5, -11.5 + headBounceVal, 0.7, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(5.5, -11.5 + headBounceVal, 0.7, 0, Math.PI * 2); ctx.fill();
+
+  // Nose
+  ctx.fillStyle = '#ff99aa';
+  ctx.beginPath();
+  ctx.arc(0, -17 + headBounceVal, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
 }
 
 function drawCat(ctx, x, y, frame) {
@@ -302,17 +333,49 @@ document.addEventListener('keydown', e => {
   keys[e.code] = true;
   if (e.code === 'Space') {
     e.preventDefault();
-    if (state === STATES.PLAY && !player.jumping) {
-      player.vz = 8;
-      player.jumping = true;
-      SFX.jump();
-    }
-    if (state === STATES.START) startGame();
-    if (state === STATES.OVER) startGame();
+    handleAction();
   }
   if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
 });
 document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// Touch Controls
+let touchActive = false;
+let touchX = 0;
+let touchY = 0;
+
+function handleAction() {
+  if (state === STATES.PLAY && !player.jumping) {
+    player.vz = 8;
+    player.jumping = true;
+    SFX.jump();
+  }
+  if (state === STATES.START) startGame();
+  if (state === STATES.OVER) startGame();
+}
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  touchActive = true;
+  const touch = e.touches[0];
+  const rect = canvas.getBoundingClientRect();
+  touchX = ((touch.clientX - rect.left) / rect.width) * canvas.width;
+  touchY = ((touch.clientY - rect.top) / rect.height) * canvas.height;
+  handleAction();
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const touch = e.touches[0];
+  const rect = canvas.getBoundingClientRect();
+  touchX = ((touch.clientX - rect.left) / rect.width) * canvas.width;
+  touchY = ((touch.clientY - rect.top) / rect.height) * canvas.height;
+}, { passive: false });
+
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  touchActive = false;
+}, { passive: false });
 
 // =============================================
 // OBSTACLES & COLLECTIBLES
@@ -719,10 +782,25 @@ function update() {
   player.vy = 0;
   player.moving = false;
 
+  // Keyboard
   if (keys['ArrowLeft'] || keys['KeyA']) { player.vx = -player.speed; player.moving = true; }
   if (keys['ArrowRight'] || keys['KeyD']) { player.vx = player.speed; player.moving = true; }
   if (keys['ArrowUp'] || keys['KeyW'])   { player.vy = -player.speed; player.moving = true; }
   if (keys['ArrowDown'] || keys['KeyS']) { player.vy = player.speed; player.moving = true; }
+
+  // Touch Movement (follow finger)
+  if (touchActive) {
+    const dx = touchX - (player.x + player.w / 2);
+    const dy = touchY - (player.y + player.h / 2);
+    if (Math.abs(dx) > 5) {
+      player.vx = Math.sign(dx) * player.speed;
+      player.moving = true;
+    }
+    if (Math.abs(dy) > 5) {
+      player.vy = Math.sign(dy) * player.speed;
+      player.moving = true;
+    }
+  }
 
   player.x += player.vx;
   player.y += player.vy;
